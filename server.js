@@ -100,6 +100,8 @@ const launcher = http.createServer((req, res) => {
     ![
       '/status',
       '/weights',
+      '/settings',
+      '/reset',
       '/preview',
       '/models/download',
       '/vote',

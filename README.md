@@ -32,7 +32,9 @@ Open **Learned weights** in the Route inspector. Each table compares starting we
 
 Each model has its own ridge regression with A initialized to 4I and b initialized to 4 times its starting weights in router.js. The five features are a bias, length including discounted history, reasoning terms, code cues and multiple constraints. The latter four are clipped to [0,1]. These are English-oriented heuristics. A high percentage means a strong signal, not a calibrated difficulty probability.
 
-The selected model maximizes xᵀA⁻¹b + 0.35 √(xᵀA⁻¹x). Ties favor 3B. For the selected arm only, add xxᵀ to A and reward × x to b. Replaying observations uses Sherman–Morrison inverse updates. Revising a vote replaces the previous reward without changing the observation count.
+The preview maximizes xᵀA⁻¹b + α √(xᵀA⁻¹x). Ties favor 3B. For the selected arm only, add xxᵀ to A and reward × x to b. Replaying observations uses Sherman–Morrison inverse updates. Revising a vote replaces the previous reward without changing the observation count.
+
+In **Routing settings**, adjust α (default 1.8) and the chance of trying the other model on send (default 5%). The latter is sampled once per request when both models are ready. Set it to zero for pure LinUCB. The selection chart counts completed answers once, regardless of subsequent ratings. **Reset weights** archives the current observations in .data before resetting the weights and counts. Settings are saved separately.
 
 Reward = quality − 0.15 × min(seconds / 30, 1) − 0.12 × min(output tokens / 1024, 1) × parameters in billions / 24.
 

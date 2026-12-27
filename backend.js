@@ -7,7 +7,14 @@ import {
   writeFileSync,
   renameSync,
 } from 'node:fs'
-import { models, policy, reward, weightHistory } from './router.js'
+import {
+  models,
+  policy,
+  reward,
+  weightHistory,
+  defaults,
+  chooseForSend,
+} from './router.js'
 import { status, init, stream } from './ollama.js'
 let port
 const db = process.env.ROUTER_DB || '.data/learning.json'
@@ -21,6 +28,11 @@ if (
 }
 let records = existsSync(db) ? JSON.parse(readFileSync(db)) : []
 let route = policy(records)
+const config = db + '.settings.json'
+let settings = existsSync(config) ? JSON.parse(readFileSync(config)) : defaults
+function distribution(rows) {
+  return models.map((_, i) => rows.filter((r) => r.choice === i).length)
+}
 function save(next) {
   writeFileSync(db + '.tmp', JSON.stringify(next))
   renameSync(db + '.tmp', db)
@@ -50,6 +62,10 @@ const server = http.createServer(async (req, res) => {
       return json({
         ...status,
         state: 'running',
+        settings,
+        counts: distribution(records),
+        recent: distribution(records.slice(-10)),
+        forcedCount: records.filter((r) => r.forced).length,
         count: records.length,
         updates: records.reduce((n, r) => n + 1 + (r.edits?.length ?? 0), 0),
       })
@@ -64,7 +80,39 @@ const server = http.createServer(async (req, res) => {
       raw += s
       if (raw.length > 500000) throw Error('Request too large')
     }
-    const { prompt, history = [], id, vote } = JSON.parse(raw)
+    const {
+      prompt,
+      history = [],
+      id,
+      vote,
+      alpha,
+      exploration,
+      confirm,
+    } = JSON.parse(raw)
+    if (path === '/settings') {
+      if (
+        !Number.isFinite(alpha) ||
+        alpha < 0 ||
+        alpha > 3 ||
+        !Number.isInteger(exploration) ||
+        exploration < 0 ||
+        exploration > 25
+      )
+        throw Error('Invalid exploration settings')
+      writeFileSync(config + '.tmp', JSON.stringify({ alpha, exploration }))
+      renameSync(config + '.tmp', config)
+      settings = { alpha, exploration }
+      return json(settings)
+    }
+    if (path === '/reset') {
+      if (busy || confirm !== 'reset weights')
+        throw Error('Confirm reset after generation finishes')
+      if (records.length) {
+        copyFileSync(db, db + '.backup-' + Date.now() + '.json')
+        save([])
+      }
+      return json({ reset: true })
+    }
     if (path === '/models/download') {
       init(true)
       return json(status)
@@ -108,10 +156,12 @@ const server = http.createServer(async (req, res) => {
     }
     if (messages[0]?.role === 'assistant')
       context = context.slice(messages.shift().content.length)
-    const decision = route(prompt, context)
-    if (path === '/preview') return json(decision)
+    const preview = route(prompt, context, settings.alpha)
+    preview.exploration = status.ready.length === 2 ? settings.exploration : 0
+    if (path === '/preview') return json(preview)
     if (path !== '/chat' || !prompt.trim()) throw Error('Enter a prompt')
     if (busy) throw Error('Another response is generating')
+    const decision = chooseForSend(preview, preview.exploration)
     const { choice, x } = decision,
       model = models[choice]
     if (!status.ready.includes(model)) throw Error('Model still downloading')
@@ -142,6 +192,9 @@ const server = http.createServer(async (req, res) => {
           const row = {
             id: crypto.randomUUID(),
             choice,
+            forced: decision.forced,
+            alpha: decision.alpha,
+            exploration: decision.exploration,
             x,
             seconds: (performance.now() - start) / 1000,
             tokens: p.eval_count || 0,

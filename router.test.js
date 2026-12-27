@@ -71,3 +71,16 @@ test('history replays delayed corrections without adding observations', async ()
   )
   assert.ok(weightHistory([row]).events[0].reconstructed)
 })
+test('exploration bonus scales separately from a single forced choice on send', async () => {
+  const { chooseForSend } = await import('./router.js')
+  const route = policy([row])
+  const preview = route('hello', '', 0)
+  assert.equal(preview.scores[0].bonus, 0)
+  assert.equal(route('hello', '', 1.8).scores[0].mean, preview.scores[0].mean)
+  assert.equal(
+    chooseForSend(preview, 5, () => 0.049).choice,
+    1 - preview.choice,
+  )
+  assert.equal(chooseForSend(preview, 5, () => 0.05).choice, preview.choice)
+  assert.equal(chooseForSend(preview, 0, () => 0).forced, false)
+})

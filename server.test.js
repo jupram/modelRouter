@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { models } from './router.js'
@@ -74,6 +74,12 @@ test('chat streams the selected model, saves only observations and revises feedb
     }
     assert.deepEqual(installed, models)
   }
+  const settings = { alpha: 1.2, exploration: 0 }
+  assert.equal(
+    (await post('/settings', { alpha: -1, exploration: 0 })).status,
+    400,
+  )
+  assert.deepEqual(await (await post('/settings', settings)).json(), settings)
   for (const [i, prompt] of [
     'secret question',
     'Design and implement an algorithm in Python',
@@ -130,11 +136,26 @@ test('chat streams the selected model, saves only observations and revises feedb
       assert.equal((await control('/start')).status, 200)
       const restarted = await waitFor('running')
       assert.equal(restarted.managed, false)
+      assert.deepEqual(restarted.settings, settings)
+      assert.deepEqual(restarted.counts, [1, 1])
       assert.equal(restarted.updates, events.length)
       assert.deepEqual(
         (await (await fetch(url + '/weights')).json()).events,
         events,
       )
+      assert.equal((await post('/reset', {})).status, 400)
+      assert.equal(
+        (await post('/reset', { confirm: 'reset weights' })).status,
+        200,
+      )
+      assert.deepEqual(
+        (await (await fetch(url + '/status')).json()).counts,
+        [0, 0],
+      )
+      const backup = readdirSync(folder).find((name) =>
+        name.includes('.backup-'),
+      )
+      assert.equal(readFileSync(join(folder, backup), 'utf8'), raw)
     },
   )
 })

@@ -62,7 +62,7 @@ function enable() {
         : !current
           ? 'Scoring…'
           : sizes[current.choice] +
-            (available ? ' selected' : ' · waiting for download')
+            (available ? ' preview' : ' · waiting for download')
 }
 function inspect({ decision: d, row: r, reward: w }, label) {
   const { scores, x, choice } = d
@@ -117,18 +117,31 @@ function inspect({ decision: d, row: r, reward: w }, label) {
           '</div>',
       )
       .join('') +
-    '<p>Expected reward + exploration bonus. ' +
-    (label === 'Empty prompt baseline'
-      ? 'Type to preview the decision.'
-      : sizes[choice] +
-        ' wins by ' +
-        num(Math.abs(scores[0].total - scores[1].total)) +
-        '. ' +
-        (scores[choice].mean < scores[1 - choice].mean
-          ? 'Exploration changed the winner.'
-          : top[0] > 0.1
-            ? 'Strongest signal is ' + top[1].toLowerCase() + '.'
-            : 'Few complexity cues detected.')) +
+    '<p>Expected reward + exploration bonus (α ' +
+    d.alpha +
+    '). ' +
+    (d.forced
+      ? 'Forced exploration picked ' +
+        sizes[choice] +
+        ' instead of the higher-ranked ' +
+        sizes[1 - choice] +
+        ' (' +
+        d.exploration +
+        '% chance).'
+      : label === 'Empty prompt baseline'
+        ? 'Type to preview the decision.'
+        : sizes[choice] +
+          ' wins by ' +
+          num(Math.abs(scores[0].total - scores[1].total)) +
+          '. ' +
+          (scores[choice].mean < scores[1 - choice].mean
+            ? 'Exploration changed the winner.'
+            : top[0] > 0.1
+              ? 'Strongest signal is ' + top[1].toLowerCase() + '.'
+              : 'Few complexity cues detected.')) +
+    (!r && label === 'Live preview' && d.exploration
+      ? ' ' + d.exploration + '% chance of trying the other model on send.'
+      : '') +
     '</p>' +
     breakdown +
     '<div class="rule"><h3>Prompt signals</h3>' +
@@ -260,6 +273,7 @@ function actions(turn) {
     const { choice } = turn.row
     model.className = 'reply-model'
     model.textContent = `Answered by ${names[choice]} · ${sizes[choice]}`
+    if (turn.row.forced) model.textContent += ' · Forced exploration'
     box.append(model)
   }
   draw()
@@ -367,7 +381,10 @@ function power(state) {
   running = state === 'running'
   $('#start').disabled = state !== 'stopped'
   $('#stop').disabled = !running
-  $('#models').disabled = $('#show-weights').disabled = !running
+  $('#configure').disabled =
+    $('#models').disabled =
+    $('#show-weights').disabled =
+      !running
   document.body.classList.toggle('offline', !running)
   if (!running) {
     version++
@@ -422,7 +439,14 @@ async function refresh() {
       ? 'Stop the backend. External Ollama stays running.'
       : 'Stop the backend and its Ollama server'
     ready = s.ready
-    if (resumed) preview()
+    const changed =
+      stats &&
+      (stats.settings.alpha !== s.settings.alpha ||
+        stats.settings.exploration !== s.settings.exploration ||
+        stats.updates !== s.updates)
+    stats = s
+    drawDistribution()
+    if (resumed || (changed && !busy && input.value.trim())) preview()
     const updates = s.updates ?? s.count
     $('#update-count').textContent =
       updates + (updates === 1 ? ' update' : ' updates')
@@ -604,5 +628,70 @@ picker.onchange = () => renderStep(picker.selectedIndex)
 $('#earlier').onclick = () => renderStep(picker.selectedIndex - 1)
 $('#later').onclick = () => renderStep(picker.selectedIndex + 1)
 $('#newest').onclick = () => renderStep(timeline.events.length - 1)
+let stats
+function drawDistribution() {
+  if (!stats) return
+  const [a, b] = $('#window').selectedIndex ? stats.recent : stats.counts
+  const percent = a + b ? Math.round((100 * a) / (a + b)) : 0
+  $('#split i').style.width = percent + '%'
+  $('#split').classList.toggle('empty', !a && !b)
+  $('#share-small').textContent =
+    '3B · ' + a + (a + b ? ' (' + percent + '%)' : '')
+  $('#share-large').textContent =
+    '24B · ' + b + (a + b ? ' (' + (100 - percent) + '%)' : '')
+  $('#configure span').textContent =
+    'α ' +
+    stats.settings.alpha +
+    ' · ' +
+    stats.settings.exploration +
+    '% forced'
+}
+$('#window').onchange = drawDistribution
+const tuning = $('#tuning')
+function showLevels() {
+  $('#alpha-value').textContent = Number($('#alpha').value).toFixed(2)
+  $('#exploration-value').textContent = $('#exploration').value + '%'
+}
+$('#alpha').oninput = $('#exploration').oninput = showLevels
+$('#configure').onclick = () => {
+  if (!stats) return
+  $('#alpha').value = stats.settings.alpha
+  $('#exploration').value = stats.settings.exploration
+  $('#reset-policy').disabled = !stats.count || busy
+  $('#tuning-error').textContent = ''
+  showLevels()
+  tuning.showModal()
+}
+$('#close-tuning').onclick = () => tuning.close()
+async function updatePolicy(reset) {
+  if (
+    reset &&
+    !confirm(
+      'Archive all learned responses and reset both models? Previous answers will no longer accept ratings.',
+    )
+  )
+    return
+  try {
+    if (reset) {
+      await post('/reset', { confirm: 'reset weights' })
+      latest = null
+      for (const b of document.querySelectorAll(
+        '.actions button:not(:last-of-type)',
+      ))
+        b.disabled = true
+    } else
+      await post('/settings', {
+        alpha: Number($('#alpha').value),
+        exploration: Number($('#exploration').value),
+      })
+    tuning.close()
+    await refresh()
+    if (!busy) preview()
+  } catch (e) {
+    $('#tuning-error').textContent = e.message
+  }
+}
+$('#apply-settings').onclick = () => updatePolicy(false)
+$('#reset-policy').onclick = () => updatePolicy(true)
 refresh()
 setInterval(refresh, 3000)

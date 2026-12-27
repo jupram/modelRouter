@@ -84,18 +84,32 @@ export function weightHistory(records) {
   })
   return { initial: prior, events }
 }
+export const defaults = { alpha: 1.8, exploration: 5 }
+export function chooseForSend(decision, exploration, random = Math.random) {
+  const forced = random() < exploration / 100
+  return {
+    ...decision,
+    forced,
+    choice: forced ? 1 - decision.choice : decision.choice,
+  }
+}
 export function policy(records = []) {
   const arms = prior.map(arm)
   for (const r of records) update(arms[r.choice], r.x, reward(r).total)
-  return (prompt, history) => {
+  return (prompt, history, alpha = defaults.alpha) => {
     const x = features(prompt, history)
     const scores = arms.map((a) => {
       const v = a.inv.map((row) => dot(row, x))
       const mean = dot(v, a.b),
-        bonus = 0.35 * Math.sqrt(dot(x, v))
+        bonus = alpha * Math.sqrt(dot(x, v))
       const contributions = weights(a).map((w, i) => w * x[i])
       return { mean, bonus, total: mean + bonus, n: a.n, contributions }
     })
-    return { x, scores, choice: Number(scores[1].total > scores[0].total) }
+    return {
+      x,
+      scores,
+      alpha,
+      choice: Number(scores[1].total > scores[0].total),
+    }
   }
 }
