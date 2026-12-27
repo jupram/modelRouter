@@ -1,0 +1,19 @@
+{
+  "name": "modelrouter",
+  "version": "1.0.0",
+  "description": "Local Mistral chat with a contextual LinUCB router",
+  "main": "server.js",
+  "scripts": {
+    "test": "node --test",
+    "start": "node server.js",
+    "models": "node download.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "dompurify": "^3.5.2",
+    "marked": "^18.4.4"
+  }
+}

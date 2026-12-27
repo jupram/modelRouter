@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Switchboard · Local Mistral chat</title>
+  <link rel="stylesheet" href="/style.css" />
+  <script defer src="/marked.js"></script>
+  <script defer src="/purify.js"></script>
+  <script defer src="/app.js"></script>
+  <header>
+    <strong
+      ><svg viewBox="0 0 32 32">
+        <rect width="32" height="32" rx="8" fill="#fa6337" />
+        <path
+          d="M6 21h5c6 0 4-11 10-11h5M6 10h5c6 0 4 11 10 11h5"
+          stroke="white"
+          stroke-width="3"
+          fill="none"
+        /></svg
+      >Switchboard</strong
+    ><span id="state">Starting locally</span
+    ><button id="models">Download models</button
+    ><button id="fresh">＋　New chat</button>
+  </header>
+  <dialog id="downloads">
+    <div class="line">
+      <h2>Local models</h2>
+      <button id="close" aria-label="Close">×</button>
+    </div>
+    <p>
+      Download once. Both models stay on disk between sessions and load into GPU
+      memory when needed.
+    </p>
+    <div class="card">
+      <b>Ministral 3 · 3B</b>
+      <p id="small"></p>
+    </div>
+    <div class="card">
+      <b>Mistral Small 3.2 · 24B</b>
+      <p id="large"></p>
+    </div>
+    <p id="progress"></p>
+    <button id="download">Download missing models</button>
+  </dialog>
+  <main>
+    <section id="chat">
+      <div id="feed">
+        <div id="welcome">
+          <svg
+            class="diagram"
+            viewBox="0 0 200 96"
+            fill="none"
+            stroke-width="1.6"
+            stroke="#afada6"
+          >
+            <path
+              d="M18 48H70C87 48 81 21 100 21H180M70 48C87 48 81 75 100 75H180"
+              stroke-dasharray="4 4"
+            />
+            <circle cx="18" cy="48" r="5" fill="#fff" />
+            <circle cx="180" cy="21" r="5" fill="#fa6337" stroke="#fa6337" />
+            <circle cx="180" cy="75" r="5" fill="#292a27" stroke="#292a27" />
+            <g
+              transform="translate(78 48)"
+              stroke="#b73b17"
+              stroke-linejoin="round"
+            >
+              <path d="M-28 -1v10L0 25 28 9V-1" fill="#df471a" />
+              <path d="M-28 -1L0 -17 28 -1 0 15Z" fill="#ff9468" />
+              <path d="M-28 -14v9L0 11 28 -5V-14" fill="#f75725" />
+              <path d="M-28 -14L0 -30 28 -14 0 2Z" fill="#ff8958" />
+              <path d="M0 2v9M0 15v10" />
+            </g>
+          </svg>
+          <h1>One chat, two models.</h1>
+          <p>
+            LinUCB picks a Mistral model for each message.<br />Rate the answer
+            to teach it what works for you.
+          </p>
+          <div id="samples">
+            <button><b>01</b> Explain a concept <span>↗</span></button>
+            <button><b>02</b> Debug some code <span>↗</span></button>
+            <button><b>03</b> Try a long prompt <span>↗</span></button>
+          </div>
+        </div>
+        <div id="thread"></div>
+      </div>
+      <div id="bottom">
+        <div id="error" role="alert"></div>
+        <form>
+          <textarea
+            rows="2"
+            maxlength="12000"
+            aria-label="Message"
+            placeholder="Ask anything…"
+          ></textarea>
+          <div class="line">
+            <span id="target">Auto routing</span><small id="chars"></small
+            ><button id="send" aria-label="Send message" disabled>↑</button>
+          </div>
+        </form>
+        <footer>
+          Runs locally　·　Enter to send　·　Shift + Enter for a new line
+        </footer>
+      </div>
+    </section>
+    <aside>
+      <div class="line">
+        <h2>Route inspector</h2>
+        <code>LinUCB</code>
+      </div>
+      <div id="inspector"></div>
+      <details>
+        <summary>How prompt signals are counted</summary>
+        <p>
+          Each signal stops at 100%. Repeated words count. Only length uses
+          previous messages.
+        </p>
+        <p>
+          <b>Length</b> reaches 100% at 1,600 characters. Each character in the
+          included history adds 0.12 characters.
+        </p>
+        <p>
+          <b>Reasoning</b> adds 50 points per match. “Compare and justify”
+          scores 100%. “Explain why” counts as one match.
+        </p>
+        <p>
+          <b>Code</b> adds one third per match. “Python function” scores 67%.
+          Braces, triple backticks and words such as SQL also count.
+        </p>
+        <p>
+          <b>Constraints</b> skips the first match and adds 25 points for each
+          extra one. “Include tests and avoid loops” scores 50% from “include”,
+          “and” and “avoid”. Question marks and list markers count too.
+        </p>
+        <p>
+          These English keyword counts can miss hard questions and overrate
+          simple lists. Your ratings change the weight each model gives the
+          signals.
+        </p>
+      </details>
+      <details>
+        <summary>How learning works</summary>
+        <p>
+          Each model gets a predicted reward plus a bonus for prompts it has
+          less experience with. The higher total wins. A tie goes to 3B.
+        </p>
+        <p>
+          Starting weights favor 3B for simple questions and 24B for longer,
+          more complex work. Every completed answer updates the chosen model.
+          Your rating replaces its provisional quality score.
+        </p>
+        <p>
+          Reward is quality minus time and compute costs. Quality starts at 0.55
+          (0.25 if cut short). Helpful sets it to 1 and unhelpful to 0. Time
+          costs up to 0.15 at 30 seconds. Output costs up to 0.12 at 1,024
+          tokens, scaled by model size divided by 24B.
+        </p>
+      </details>
+      <footer id="count"></footer>
+    </aside>
+  </main>
+</html>

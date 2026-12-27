@@ -1,0 +1,29 @@
+# Switchboard
+
+Local Windows chat with a two-arm contextual bandit. Double-click **Start.cmd** or run **npm start** from this folder, then open http://127.0.0.1:3210. The launcher reopens an existing server. For a fresh copy, use Node.js 24 and run **npm ci** first if starting from the terminal. Run **npm test** for the offline test suite.
+
+## Download once
+
+Before opening chat, double-click **Download Models.cmd** or run **npm run models**. Wait for “Both models ready” and then launch **Start.cmd**. Alternatively, in the app choose **Download models** and then **Download missing models**. Keep the server running until both are installed. Use the same button to retry an interrupted transfer. The button becomes **Models** when everything is installed.
+
+The first launch downloads a checksum-verified Windows Ollama build into .runtime. Model setup pulls ministral-3:3b (~3 GB) and mistral-small3.2:24b (~15 GB) into the default Ollama cache. Installed models are skipped. They stay on disk between sessions and load into GPU memory on demand. A prompt can be sent as soon as its selected model is installed.
+
+No API key is needed. The local Ollama service uses 127.0.0.1:11519. To reuse another local Ollama server, set OLLAMA_URL to its loopback URL before starting.
+
+## Use
+
+- Choose a sample or type your own prompt. The inspector previews the decision. Enter sends and Shift+Enter inserts a line break. The long example is editable.
+- The inspector records the decision made before learning from the answer. Inspect on an older turn revisits that decision with its current reward. Clear the composer first. On narrow screens scroll below the chat.
+- Helpful or Unhelpful replaces the provisional quality score. Click the same rating again to return to provisional scoring. New chat clears the conversation while keeping learning.
+- Conversations live in the open browser tab. Reloading loses messages. The router saves feature vectors, model choices, random IDs, token counts, duration, truncation and votes in .data/observations.json. To start learning again, close the server and rename that file. Only run one server per data file.
+- Each request uses up to 12,000 input characters plus recent conversation (up to eight pairs, 9,000 history characters and 16,000 combined characters), a 16,384-token context and up to 2,048 new tokens. Character limits approximate token capacity. Dense or multilingual input may hit the context limit sooner.
+
+## Routing
+
+Each model has its own ridge regression with A initialized to 4I and b initialized to 4 times its starting weights in router.js. The five features are a bias, length including discounted history, reasoning terms, code cues and multiple constraints. The latter four are clipped to [0,1]. These are English-oriented heuristics. A high percentage means a strong signal, not a calibrated difficulty probability.
+
+The selected model maximizes xᵀA⁻¹b + 0.35 √(xᵀA⁻¹x). Ties favor 3B. For the selected arm only, add xxᵀ to A and reward × x to b. Replaying observations uses Sherman–Morrison inverse updates. Revising a vote replaces the previous reward without changing the observation count.
+
+Reward = quality − 0.15 × min(seconds / 30, 1) − 0.12 × min(output tokens / 1024, 1) × parameters in billions / 24.
+
+Time includes loading. Compute is a proxy for generation work. Quality is 1 for helpful, 0 for unhelpful, and otherwise 0.55 for a completed answer or 0.25 for a length cutoff. No judge checks factual correctness. Without ratings, the policy learns mostly from speed and output cost. The initial weights and constants are adjustable assumptions.
