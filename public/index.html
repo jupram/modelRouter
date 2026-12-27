@@ -18,8 +18,16 @@
           fill="none"
         /></svg
       >Switchboard</strong
-    ><span id="state">Starting locally</span
-    ><button id="models">Download models</button
+    ><span id="state">Starting locally</span>
+    <div class="power" role="group" aria-label="Backend and Ollama">
+      <button id="start" disabled title="Start the backend and Ollama">
+        Start
+      </button>
+      <button id="stop" disabled title="Stop the backend and its Ollama server">
+        Stop
+      </button>
+    </div>
+    <button id="models">Download models</button
     ><button id="fresh">＋　New chat</button>
   </header>
   <dialog id="downloads">
@@ -41,6 +49,59 @@
     </div>
     <p id="progress"></p>
     <button id="download">Download missing models</button>
+  </dialog>
+  <dialog id="tuning" aria-labelledby="tuning-title">
+    <div class="line">
+      <h2 id="tuning-title">Routing settings</h2>
+      <button id="close-tuning" aria-label="Close routing settings">×</button>
+    </div>
+    <label class="line" for="alpha"
+      >Exploration bonus (α)<output id="alpha-value"></output
+    ></label>
+    <input id="alpha" type="range" min="0" max="3" step="0.05" />
+    <p>
+      Higher values favor models with less experience on similar prompts. Zero
+      uses predicted reward alone.
+    </p>
+    <label class="line" for="exploration"
+      >Forced exploration<output id="exploration-value"></output
+    ></label>
+    <input id="exploration" type="range" min="0" max="25" step="1" />
+    <p>
+      With both models ready, this is the chance of trying the other model when
+      you send. Previews always show the score winner.
+    </p>
+    <button id="apply-settings">Save settings</button>
+    <div class="rule">
+      <b>Reset learned weights</b>
+      <p>
+        Archive the current observations locally and start both models at their
+        initial weights. This also clears the selection chart. Settings and
+        downloads stay in place.
+      </p>
+      <button id="reset-policy">Reset weights…</button>
+    </div>
+    <p id="tuning-error" role="alert"></p>
+  </dialog>
+  <dialog id="learning" aria-labelledby="learning-title">
+    <div class="line">
+      <h2 id="learning-title">LinUCB weights</h2>
+      <button id="dismiss-learning" aria-label="Close weights">×</button>
+    </div>
+    <p>Choose a reward to see how it changed the model that answered.</p>
+    <div class="timeline">
+      <button id="earlier" aria-label="Previous update">←</button>
+      <select id="event" aria-label="Reward history"></select>
+      <button id="later" aria-label="Next update">→</button>
+      <button id="newest">Latest</button>
+    </div>
+    <p id="event-caption" aria-live="polite"></p>
+    <div id="weight-tables"></div>
+    <p>
+      Initial is the starting weight. Learned is the weight after the selected
+      reward. Change compares it with the previous step. A higher weight raises
+      the predicted reward when that feature is present.
+    </p>
   </dialog>
   <main>
     <section id="chat">
@@ -109,6 +170,25 @@
         <h2>Route inspector</h2>
         <code>LinUCB</code>
       </div>
+      <section id="distribution">
+        <div class="line">
+          <b>Model selections</b
+          ><select id="window" aria-label="Selection period">
+            <option>All answers</option>
+            <option>Last 10</option>
+          </select>
+        </div>
+        <div id="split"><i></i></div>
+        <div class="line">
+          <span id="share-small"></span><span id="share-large"></span>
+        </div>
+        <button id="configure" aria-haspopup="dialog">
+          Routing settings <span></span> ↗
+        </button>
+      </section>
+      <button id="show-weights" aria-haspopup="dialog">
+        Learned weights <span id="update-count"></span> ↗
+      </button>
       <div id="inspector"></div>
       <details>
         <summary>How prompt signals are counted</summary>
@@ -143,7 +223,8 @@
         <summary>How learning works</summary>
         <p>
           Each model gets a predicted reward plus a bonus for prompts it has
-          less experience with. The higher total wins. A tie goes to 3B.
+          less experience with. The higher total wins, with ties going to 3B,
+          unless forced exploration tries the other model.
         </p>
         <p>
           Starting weights favor 3B for simple questions and 24B for longer,
