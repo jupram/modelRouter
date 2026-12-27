@@ -47,6 +47,43 @@ export function reward({ seconds, tokens, choice, truncated, vote }) {
   const compute = 0.12 * clamp(tokens / 1024) * (choice === 0 ? 3 / 24 : 1)
   return { quality, latency, compute, total: quality - latency - compute }
 }
+const weights = (a) => a.inv.map((row) => dot(row, a.b))
+
+// Revisions are appended to the most recent observation to preserve event order,
+// even when a user changes their mind about a much older answer.
+export function weightHistory(records) {
+  const arms = prior.map(arm)
+  const events = []
+  const votes = []
+  function apply(index, vote, revision) {
+    const row = records[index]
+    const a = arms[row.choice]
+    const before = weights(a)
+    const total = reward({ ...row, vote }).total
+    if (revision) {
+      const previous = reward({ ...row, vote: votes[index] }).total
+      // A is unchanged because this observation was already counted.
+      a.b = a.b.map((v, i) => v + (total - previous) * row.x[i])
+    } else update(a, row.x, total)
+    votes[index] = vote
+    events.push({
+      turn: index + 1,
+      choice: row.choice,
+      vote,
+      revision,
+      total,
+      reconstructed: !revision && (row.legacy || row.initialVote === undefined),
+      before,
+      after: arms.map(weights),
+      counts: arms.map((a) => a.n),
+    })
+  }
+  records.forEach((row, i) => {
+    apply(i, row.initialVote ?? row.vote, false)
+    for (const edit of row.edits ?? []) apply(edit.index, edit.vote, true)
+  })
+  return { initial: prior, events }
+}
 export function policy(records = []) {
   const arms = prior.map(arm)
   for (const r of records) update(arms[r.choice], r.x, reward(r).total)
@@ -56,7 +93,7 @@ export function policy(records = []) {
       const v = a.inv.map((row) => dot(row, x))
       const mean = dot(v, a.b),
         bonus = 0.35 * Math.sqrt(dot(x, v))
-      const contributions = a.inv.map((row, i) => dot(row, a.b) * x[i])
+      const contributions = weights(a).map((w, i) => w * x[i])
       return { mean, bonus, total: mean + bonus, n: a.n, contributions }
     })
     return { x, scores, choice: Number(scores[1].total > scores[0].total) }

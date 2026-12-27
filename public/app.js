@@ -26,6 +26,11 @@ let history = [],
   current,
   latest,
   version = 0
+let running = false,
+  lifecycle = 'starting',
+  refreshId = 0,
+  external = false,
+  downloading = false
 const num = (x) => x.toFixed(3)
 const line = (a, b) =>
   '<div class="line"><span>' +
@@ -47,15 +52,17 @@ function enable() {
     ? input.value.length.toLocaleString() + ' / 12,000'
     : ''
   const available = ready.includes(ids[current?.choice])
-  $('#send').disabled = busy || !input.value.trim() || !available
-  $('#target').textContent = busy
-    ? 'Generating…'
-    : !input.value.trim()
-      ? 'Auto routing'
-      : !current
-        ? 'Scoring…'
-        : sizes[current.choice] +
-          (available ? ' selected' : ' · waiting for download')
+  $('#send').disabled = !running || busy || !input.value.trim() || !available
+  $('#target').textContent = !running
+    ? 'Backend ' + lifecycle
+    : busy
+      ? 'Generating…'
+      : !input.value.trim()
+        ? 'Auto routing'
+        : !current
+          ? 'Scoring…'
+          : sizes[current.choice] +
+            (available ? ' selected' : ' · waiting for download')
 }
 function inspect({ decision: d, row: r, reward: w }, label) {
   const { scores, x, choice } = d
@@ -158,6 +165,7 @@ async function preview() {
   const n = ++version
   current = null
   enable()
+  if (!running) return
   if (!input.value.trim() && latest) return inspect(latest, 'Last decision')
   try {
     const d = await (
@@ -235,6 +243,7 @@ function actions(turn) {
             ).json()
             turn.row.vote = vote
             draw()
+            refresh()
           }
           if (!busy && !input.value.trim()) {
             inspect(turn, 'Decision at send time')
@@ -247,6 +256,11 @@ function actions(turn) {
       }
       box.append(b)
     }
+    const model = document.createElement('span')
+    const { choice } = turn.row
+    model.className = 'reply-model'
+    model.textContent = `Answered by ${names[choice]} · ${sizes[choice]}`
+    box.append(model)
   }
   draw()
 }
@@ -348,10 +362,72 @@ $('#download').onclick = async () => {
     $('#download').disabled = false
   }
 }
+function power(state) {
+  lifecycle = state
+  running = state === 'running'
+  $('#start').disabled = state !== 'stopped'
+  $('#stop').disabled = !running
+  $('#models').disabled = $('#show-weights').disabled = !running
+  document.body.classList.toggle('offline', !running)
+  if (!running) {
+    version++
+    current = null
+    ready = []
+    $('#state').className = ''
+    $('#state').textContent =
+      state === 'stopped'
+        ? external
+          ? 'Backend stopped · External Ollama unchanged'
+          : 'Backend and Ollama stopped'
+        : state === 'offline'
+          ? 'Launcher offline · Open Start.cmd'
+          : state === 'starting'
+            ? 'Starting…'
+            : 'Stopping…'
+    $('#progress').textContent = $('#state').textContent
+    $('#download').disabled = true
+  }
+  enable()
+}
+async function control(action) {
+  if (
+    action === 'stop' &&
+    (busy || downloading) &&
+    !confirm('Stop now and interrupt the current response or download?')
+  )
+    return
+  refreshId++
+  power(action === 'start' ? 'starting' : 'stopping')
+  $('#error').textContent = ''
+  try {
+    await post('/' + action, {})
+  } catch (e) {
+    $('#error').textContent = e.message
+  }
+  await refresh()
+}
+$('#start').onclick = () => control('start')
+$('#stop').onclick = () => control('stop')
 async function refresh() {
+  const id = ++refreshId
   try {
     const s = await (await fetch('/status')).json()
+    if (id !== refreshId) return
+    const resumed = !running
+    power(s.state || 'offline')
+    if (!running) return
+    external = s.managed === false
+    downloading = s.busy
+    $('#stop').title = external
+      ? 'Stop the backend. External Ollama stays running.'
+      : 'Stop the backend and its Ollama server'
     ready = s.ready
+    if (resumed) preview()
+    const updates = s.updates ?? s.count
+    $('#update-count').textContent =
+      updates + (updates === 1 ? ' update' : ' updates')
+    if (learning.open && timeline && timeline.events.length !== updates)
+      loadWeights()
     const complete = ready.length === ids.length
     const pending = s.busy ?? !complete
     $('#models').textContent = complete ? 'Models' : 'Download models'
@@ -382,11 +458,151 @@ async function refresh() {
     $('#state').className = ready.length === 2 ? 'online' : ''
     $('#count').textContent = s.count + ' learned responses · saved locally'
   } catch {
-    ready = []
-    $('#state').textContent = 'Server offline'
+    if (id === refreshId) power('offline')
+  } finally {
+    if (id === refreshId && ['starting', 'stopping'].includes(lifecycle))
+      setTimeout(refresh, 250)
   }
   enable()
 }
+
+const learning = $('#learning')
+const picker = $('#event')
+let timeline
+const featureLabels = [
+  'Bias',
+  'Length + history',
+  'Reasoning',
+  'Code',
+  'Constraints',
+]
+const formatWeight = (v) =>
+  Math.abs(v) < 1e-12
+    ? '0.0000'
+    : (v > 0 ? '+' : '−') +
+      (Math.abs(v) < 0.00005
+        ? Math.abs(v).toExponential(1)
+        : Math.abs(v).toFixed(4))
+
+function renderStep(index) {
+  const { initial, events } = timeline
+  const step = events[index]
+  picker.selectedIndex = Math.max(index, 0)
+  $('#earlier').disabled = index <= 0
+  $('#newest').disabled = $('#later').disabled = index >= events.length - 1
+  $('#event-caption').textContent = !step
+    ? 'No rewards yet. Both models start at their initial weights.'
+    : (index === events.length - 1
+        ? 'Latest update'
+        : 'Update ' + (index + 1) + ' of ' + events.length) +
+      ' · ' +
+      sizes[step.choice] +
+      ' · Reward ' +
+      num(step.total) +
+      (step.reconstructed
+        ? ' · Reconstructed from the saved rating. Earlier rating edits were not recorded.'
+        : '')
+  $('#weight-tables').innerHTML = initial
+    .map((start, i) => {
+      const selected = step?.choice === i
+      const learned = step?.after[i] ?? start
+      const rows = start
+        .map((base, j) => {
+          const delta = selected ? learned[j] - step.before[j] : 0
+          const tone =
+            Math.abs(delta) < 1e-12 ? 'flat' : delta > 0 ? 'up' : 'down'
+          return (
+            '<tr><th scope="row">' +
+            featureLabels[j] +
+            '</th><td>' +
+            formatWeight(base) +
+            '</td><td><b>' +
+            formatWeight(learned[j]) +
+            '</b></td><td class="' +
+            tone +
+            '">' +
+            (tone === 'flat' ? '—' : formatWeight(delta)) +
+            '</td></tr>'
+          )
+        })
+        .join('')
+      const count = step?.counts[i] ?? 0
+      return (
+        '<section class="weights-panel ' +
+        (selected ? 'updated' : '') +
+        '"><div><b>' +
+        names[i] +
+        ' · ' +
+        sizes[i] +
+        '</b><small>' +
+        count +
+        ' answer' +
+        (count === 1 ? '' : 's') +
+        (step ? (selected ? ' · Selected' : ' · Unchanged') : '') +
+        '</small></div><table aria-label="' +
+        names[i] +
+        ' weights"><thead><tr><th>Feature</th><th>Initial</th><th>Learned</th><th>Change</th></tr></thead><tbody>' +
+        rows +
+        '</tbody></table></section>'
+      )
+    })
+    .join('')
+}
+async function loadWeights() {
+  try {
+    const response = await fetch('/weights')
+    if (!response.ok) throw Error('Restart the app server to load its weights.')
+    const data = await response.json()
+    const keep =
+      timeline && picker.selectedIndex < timeline.events.length - 1
+        ? picker.selectedIndex
+        : -1
+    timeline = data
+    const options = data.events.map(
+      (e, i) =>
+        new Option(
+          '#' +
+            (i + 1) +
+            ' · Answer ' +
+            e.turn +
+            ' · ' +
+            sizes[e.choice] +
+            ' · ' +
+            (e.vote === 1
+              ? 'Helpful'
+              : e.vote === -1
+                ? 'Unhelpful'
+                : e.revision
+                  ? 'Rating removed'
+                  : 'Provisional') +
+            ' · ' +
+            num(e.total),
+          i,
+        ),
+    )
+    picker.replaceChildren(
+      ...(options.length ? options : [new Option('Starting weights')]),
+    )
+    picker.disabled = !options.length
+    renderStep(keep >= 0 && keep < options.length ? keep : options.length - 1)
+  } catch (e) {
+    $('#event-caption').textContent = e.message
+  }
+}
+$('#show-weights').onclick = () => {
+  timeline = null
+  picker.disabled =
+    $('#newest').disabled =
+    $('#earlier').disabled =
+    $('#later').disabled =
+      true
+  learning.showModal()
+  loadWeights()
+}
+$('#dismiss-learning').onclick = () => learning.close()
+picker.onchange = () => renderStep(picker.selectedIndex)
+$('#earlier').onclick = () => renderStep(picker.selectedIndex - 1)
+$('#later').onclick = () => renderStep(picker.selectedIndex + 1)
+$('#newest').onclick = () => renderStep(timeline.events.length - 1)
 refresh()
 setInterval(refresh, 3000)
-preview()

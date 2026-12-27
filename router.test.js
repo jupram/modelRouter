@@ -39,3 +39,35 @@ test('disjoint posterior responds to feedback and reduces uncertainty', () => {
   assert.equal(after.choice, 1)
   assert.equal(after.scores[0].n, 4)
 })
+
+test('history replays delayed corrections without adding observations', async () => {
+  const { weightHistory } = await import('./router.js')
+  const records = [
+    { ...row, initialVote: 0, vote: -1 },
+    {
+      ...row,
+      choice: 1,
+      initialVote: 0,
+      edits: [
+        { index: 0, vote: 1 },
+        { index: 0, vote: -1 },
+      ],
+    },
+  ]
+  const { initial, events } = weightHistory(records)
+  assert.deepEqual(events[0].before, initial[0])
+  assert.deepEqual(events[2].after[1], events[1].after[1])
+  assert.deepEqual(events[3].counts, [1, 1])
+  assert.ok(events[2].after[0][0] > events[3].after[0][0])
+  const { scores, x } = policy(records)(
+    'Compare Python and SQL and justify the choice',
+  )
+  scores.forEach((s, i) =>
+    assert.ok(
+      Math.abs(
+        s.mean - events.at(-1).after[i].reduce((v, w, j) => v + w * x[j], 0),
+      ) < 1e-12,
+    ),
+  )
+  assert.ok(weightHistory([row]).events[0].reconstructed)
+})

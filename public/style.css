@@ -310,8 +310,16 @@ aside p {
 }
 .actions {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 7px;
   margin: 18px 0 32px;
+}
+.reply-model {
+  padding: 4px 5px;
+  color: #60625b;
+  font-size: 13px;
+  font-weight: 500;
 }
 .actions button {
   font-size: 12px;
@@ -409,5 +417,211 @@ dialog .card p {
   #models {
     margin-left: auto;
     font-size: 12px;
+  }
+}
+#show-weights {
+  width: 100%;
+  margin-top: 16px;
+  font-weight: 600;
+}
+#update-count {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 400;
+}
+#learning {
+  width: min(94%, 950px);
+  max-height: 92dvh;
+}
+.timeline,
+#weight-tables,
+.weights-panel > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.timeline select {
+  min-width: 0;
+  flex: 1;
+  font: inherit;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+  color: inherit;
+}
+.timeline button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+#event-caption {
+  font-size: 13px;
+  color: #625949;
+}
+#weight-tables {
+  gap: 14px;
+  align-items: stretch;
+}
+.weights-panel {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.weights-panel.updated {
+  border-color: #fc966f;
+}
+.weights-panel > div {
+  justify-content: space-between;
+  padding: 14px;
+  background: #f7f7f4;
+  flex-wrap: wrap;
+}
+.updated > div {
+  background: #fff3ed;
+}
+.weights-panel table {
+  width: 100%;
+  border-collapse: collapse;
+  font:
+    13px Consolas,
+    monospace;
+  text-align: right;
+}
+.weights-panel :is(td, th) {
+  padding: 10px 8px;
+  border-top: 1px solid var(--line);
+}
+.weights-panel th {
+  font:
+    13px 'Segoe UI',
+    sans-serif;
+}
+.weights-panel th:first-child {
+  text-align: left;
+  padding-left: 12px;
+}
+.weights-panel thead,
+.flat {
+  color: var(--muted);
+}
+.weights-panel .up {
+  color: #08714b;
+}
+.weights-panel .down {
+  color: #b23b15;
+}
+@media (max-width: 970px) {
+  #weight-tables {
+    flex-direction: column;
+  }
+  .weights-panel {
+    flex: auto;
+  }
+}
+@media (max-width: 560px) {
+  #learning {
+    padding: 12px;
+  }
+  .timeline {
+    flex-wrap: wrap;
+  }
+  .timeline select {
+    flex-basis: 100%;
+    order: -1;
+    font-size: 13px;
+  }
+  .weights-panel :is(td, th) {
+    padding: 7px 3px;
+    font-size: 11px;
+  }
+  .weights-panel th:first-child {
+    padding-left: 5px;
+  }
+}
+.power {
+  display: flex;
+  align-items: center;
+}
+.power button {
+  font-size: 13px;
+  font-weight: 600;
+  padding: 10px 12px;
+  gap: 7px;
+}
+.power button:before {
+  content: '';
+  height: 9px;
+  width: 9px;
+  background: currentColor;
+  border-radius: 2px;
+}
+#start {
+  border-radius: 10px 0 0 10px;
+  color: #18734e;
+}
+#start:before {
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+#stop {
+  border-radius: 0 10px 10px 0;
+  color: #b53b18;
+  margin-left: -1px;
+}
+.power button:disabled,
+#models:disabled,
+#show-weights:disabled {
+  background: #f6f6f3;
+  color: #999b94 !important;
+  cursor: default;
+  border-color: var(--line);
+}
+.offline .actions button:not(:last-of-type) {
+  pointer-events: none;
+  opacity: 0.5;
+}
+.offline #state:before,
+.offline #target:before {
+  background: #979992;
+}
+@media (max-width: 950px) {
+  header {
+    height: auto;
+    min-height: 72px;
+    flex-wrap: wrap;
+    padding: 8px 3%;
+    gap: 5px;
+  }
+  #state {
+    order: 5;
+    width: 100%;
+    text-align: center;
+  }
+  .power {
+    margin-left: auto;
+  }
+  #models {
+    margin-left: 0;
+  }
+  main {
+    height: calc(100dvh - 82px);
+  }
+}
+@media (max-width: 800px) {
+  main {
+    height: auto;
+  }
+}
+@media (max-width: 520px) {
+  header button,
+  .power button {
+    padding: 8px 6px;
+    gap: 4px;
+    font-size: 12px;
+  }
+  strong svg {
+    width: 25px;
   }
 }

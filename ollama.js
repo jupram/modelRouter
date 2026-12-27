@@ -1,9 +1,18 @@
 import { existsSync, mkdirSync } from 'node:fs'
-import { spawn, execFile } from 'node:child_process'
+import { spawn, execFile, spawnSync } from 'node:child_process'
 import { promisify } from 'node:util'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { models } from './router.js'
-const run = promisify(execFile)
+let installer
+async function run(file, args) {
+  const operation = promisify(execFile)(file, args, { windowsHide: true })
+  installer = operation.child
+  try {
+    return await operation
+  } finally {
+    installer = null
+  }
+}
 const endpoint = process.env.OLLAMA_URL || 'http://127.0.0.1:11519'
 export const status = { ready: [], message: 'Starting Ollama', busy: false }
 let child
@@ -82,6 +91,7 @@ async function setup(download) {
     }
   }
   const installed = await list()
+  status.managed = !!child && child.exitCode === null
   status.ready = models.filter((m) => installed.includes(m))
   if (!download && status.ready.length < models.length) {
     status.message = 'Models missing'
@@ -119,6 +129,23 @@ export async function init(download = false) {
     status.busy = false
   }
 }
-process.on('exit', () => child?.kill())
+process.on('exit', () => {
+  installer?.kill()
+  if (!child?.pid || child.exitCode !== null || child.signalCode !== null)
+    return
+  // Only the private server started above and its inference runners belong to us.
+  if (process.platform === 'win32') {
+    const result = spawnSync(
+      'taskkill.exe',
+      ['/PID', String(child.pid), '/T', '/F'],
+      {
+        windowsHide: true,
+        timeout: 10000,
+      },
+    )
+    if (result.status === 0) return
+  }
+  child.kill()
+})
 process.on('SIGINT', () => process.exit())
 process.on('SIGTERM', () => process.exit())

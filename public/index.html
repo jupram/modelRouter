@@ -18,8 +18,16 @@
           fill="none"
         /></svg
       >Switchboard</strong
-    ><span id="state">Starting locally</span
-    ><button id="models">Download models</button
+    ><span id="state">Starting locally</span>
+    <div class="power" role="group" aria-label="Backend and Ollama">
+      <button id="start" disabled title="Start the backend and Ollama">
+        Start
+      </button>
+      <button id="stop" disabled title="Stop the backend and its Ollama server">
+        Stop
+      </button>
+    </div>
+    <button id="models">Download models</button
     ><button id="fresh">＋　New chat</button>
   </header>
   <dialog id="downloads">
@@ -41,6 +49,26 @@
     </div>
     <p id="progress"></p>
     <button id="download">Download missing models</button>
+  </dialog>
+  <dialog id="learning" aria-labelledby="learning-title">
+    <div class="line">
+      <h2 id="learning-title">LinUCB weights</h2>
+      <button id="dismiss-learning" aria-label="Close weights">×</button>
+    </div>
+    <p>Choose a reward to see how it changed the model that answered.</p>
+    <div class="timeline">
+      <button id="earlier" aria-label="Previous update">←</button>
+      <select id="event" aria-label="Reward history"></select>
+      <button id="later" aria-label="Next update">→</button>
+      <button id="newest">Latest</button>
+    </div>
+    <p id="event-caption" aria-live="polite"></p>
+    <div id="weight-tables"></div>
+    <p>
+      Initial is the starting weight. Learned is the weight after the selected
+      reward. Change compares it with the previous step. A higher weight raises
+      the predicted reward when that feature is present.
+    </p>
   </dialog>
   <main>
     <section id="chat">
@@ -109,6 +137,9 @@
         <h2>Route inspector</h2>
         <code>LinUCB</code>
       </div>
+      <button id="show-weights" aria-haspopup="dialog">
+        Learned weights <span id="update-count"></span> ↗
+      </button>
       <div id="inspector"></div>
       <details>
         <summary>How prompt signals are counted</summary>

@@ -94,8 +94,47 @@ test('chat streams the selected model, saves only observations and revises feedb
       assert.equal(result.quality, vote === 1 ? 1 : 0)
     }
   }
+  const { events } = await (await fetch(url + '/weights')).json()
+  assert.deepEqual(
+    events.map((e) => e.vote),
+    [0, 1, -1, 0, 1, -1],
+  )
+  assert.deepEqual(events.at(-1).counts, [1, 1])
   const raw = readFileSync(db, 'utf8')
   assert.equal(JSON.parse(raw).length, 2)
   assert.ok(!raw.includes('secret question'))
   assert.equal((await post('/chat', { prompt: 'a'.repeat(12001) })).status, 400)
+  await t.test(
+    'power controls require same origin and preserve external Ollama and weights',
+    async () => {
+      const control = (action) =>
+        fetch(url + action, {
+          method: 'POST',
+          headers: { Origin: url, 'Content-Type': 'application/json' },
+          body: '{}',
+        })
+      const waitFor = async (state) => {
+        for (let i = 0; i < 80; i++) {
+          const status = await (await fetch(url + '/status')).json()
+          if (status.state === state && (state === 'stopped' || !status.busy))
+            return status
+          await sleep(50)
+        }
+        assert.fail('Timed out waiting for ' + state)
+      }
+      assert.equal((await post('/stop', {})).status, 403)
+      assert.equal((await control('/stop')).status, 200)
+      await waitFor('stopped')
+      assert.equal((await post('/preview', { prompt: 'hello' })).status, 503)
+      assert.ok(mock.listening)
+      assert.equal((await control('/start')).status, 200)
+      const restarted = await waitFor('running')
+      assert.equal(restarted.managed, false)
+      assert.equal(restarted.updates, events.length)
+      assert.deepEqual(
+        (await (await fetch(url + '/weights')).json()).events,
+        events,
+      )
+    },
+  )
 })
